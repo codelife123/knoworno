@@ -3,9 +3,12 @@ import { Coins, Flame, Lock, Play, Zap } from 'lucide-react-native';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Hearts, Pill, ProgressBar, SectionTitle } from '@/components/ui';
+import { Hearts, LoadingScreen, Pill, ProgressBar, SectionTitle } from '@/components/ui';
 import { COLORS } from '@/constants/colors';
-import { COUNTRY_PACKS, MOCK_PROFILE } from '@/lib/mock-data';
+import { useGame } from '@/lib/game-context';
+import { formatCountdown, msUntilNextHeart } from '@/lib/game-engine';
+import { COUNTRY_PACKS, MOCK_FACES } from '@/lib/mock-data';
+import { useEffect, useState } from 'react';
 
 const MODES = [
   { id: 'tour', title: 'World Tour', sub: '10 countries • 100 faces', icon: '🌍', locked: false },
@@ -15,8 +18,34 @@ const MODES = [
 ] as const;
 
 export default function HomeScreen() {
-  const p = MOCK_PROFILE;
-  const play = () => router.navigate('/(tabs)/play');
+  const { ready, state, level, refresh } = useGame();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  // Tick once a second only while a heart refill countdown is visible.
+  const nextHeartMs = ready ? msUntilNextHeart(state, nowMs) : null;
+  useEffect(() => {
+    if (nextHeartMs === null) return;
+    const id = setInterval(() => {
+      setNowMs(Date.now());
+      refresh();
+    }, 1000);
+    return () => clearInterval(id);
+  }, [nextHeartMs === null, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!ready) return <LoadingScreen />;
+  const p = state;
+  const play = (mode: 'tour' | 'daily' | 'country', country?: string) =>
+    router.navigate({
+      pathname: '/(tabs)/play',
+      params: { mode, country: country ?? '', session: String(Date.now()) },
+    });
+  // Pack progress from unique seen faces in that country (mock deck);
+  // packs without mock faces keep their labelled mock progress.
+  const packProgress = (code: string, fallback: number) => {
+    const facesInPack = MOCK_FACES.filter((f) => f.countryCode === code);
+    if (facesInPack.length === 0) return fallback;
+    const seen = facesInPack.filter((f) => state.seenFaceIds.includes(f.id)).length;
+    return seen / facesInPack.length;
+  };
 
   return (
     <SafeAreaView className="flex-1 bg-paper" edges={['top']}>
@@ -41,20 +70,25 @@ export default function HomeScreen() {
                 <Text className="font-body-extrabold text-[13px] text-paper">{p.streak} day streak</Text>
               </Pill>
               <Hearts hearts={p.hearts} />
+              {nextHeartMs !== null ? (
+                <Text className="font-body-bold text-[11px] text-paper/60">
+                  Next heart in {formatCountdown(nextHeartMs)}
+                </Text>
+              ) : null}
             </View>
           </View>
 
           <View className="mt-6 rounded-[24px] bg-paper/10 p-4">
             <View className="flex-row items-center justify-between">
               <Text className="font-body-extrabold text-[13px] text-paper">
-                Level {p.level} · {p.title}
+                Level {level.level} · {level.title}
               </Text>
               <Text className="font-body-bold text-[12px] text-paper/60">
-                {p.xp.toLocaleString()} / {p.xpMax.toLocaleString()} XP
+                {level.xpIntoLevel.toLocaleString()} / {level.xpForNextLevel.toLocaleString()} XP
               </Text>
             </View>
             <View className="mt-3">
-              <ProgressBar value={p.xp / p.xpMax} trackClassName="bg-paper/15" />
+              <ProgressBar value={level.progress} trackClassName="bg-paper/15" />
             </View>
             <View className="mt-4 flex-row items-center justify-between">
               <View className="flex-row items-center gap-1.5">
@@ -64,7 +98,7 @@ export default function HomeScreen() {
                 </Text>
               </View>
               <Text className="font-body-bold text-[12px] text-paper/60">
-                {p.flag} {p.countryName} · {p.ageGroup}
+                🇱🇰 Sri Lanka{p.ageGroup ? ` · ${p.ageGroup}` : ''}
               </Text>
             </View>
           </View>
@@ -72,7 +106,7 @@ export default function HomeScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Continue playing"
-            onPress={play}
+            onPress={() => play('country', 'LK')}
             className="mt-5 min-h-[56px] flex-row items-center justify-center gap-2 rounded-full bg-primary active:opacity-80">
             <Play size={18} color={COLORS.forest} fill={COLORS.forest} />
             <Text className="font-body-extrabold text-[16px] text-forest">Continue — Sri Lanka pack</Text>
@@ -89,7 +123,7 @@ export default function HomeScreen() {
               accessibilityLabel={mode.locked ? `${mode.title}, coming soon` : `Play ${mode.title}`}
               accessibilityState={{ disabled: mode.locked }}
               disabled={mode.locked}
-              onPress={play}
+              onPress={() => play(mode.id === 'daily' ? 'daily' : 'tour')}
               className={`min-h-[112px] w-[48%] rounded-[24px] p-4 ${
                 mode.locked ? 'bg-mint/60' : 'bg-mint active:opacity-80'
               }`}>
@@ -117,7 +151,7 @@ export default function HomeScreen() {
         {/* Country packs */}
         <SectionTitle
           action={
-            <Text className="font-body-bold text-[12px] text-forest/50">Mock progress</Text>
+            <Text className="font-body-bold text-[12px] text-forest/50">Seen faces</Text>
           }>
           Country packs
         </SectionTitle>
@@ -129,11 +163,11 @@ export default function HomeScreen() {
               accessibilityLabel={
                 pack.locked
                   ? `${pack.name} pack, locked`
-                  : `Play ${pack.name} pack, ${Math.round(pack.progress * 100)} percent complete`
+                  : `Play ${pack.name} pack, ${Math.round(packProgress(pack.code, pack.progress) * 100)} percent explored`
               }
               accessibilityState={{ disabled: !!pack.locked }}
               disabled={pack.locked}
-              onPress={play}
+              onPress={() => play('country', pack.code)}
               className={`flex-row items-center gap-4 rounded-[24px] p-4 ${
                 pack.home ? 'bg-forest' : 'bg-mint'
               } ${pack.locked ? 'opacity-60' : 'active:opacity-80'}`}>
@@ -157,11 +191,11 @@ export default function HomeScreen() {
                   className={`mt-0.5 font-body-semibold text-[12px] ${
                     pack.home ? 'text-paper/60' : 'text-forest/60'
                   }`}>
-                  {pack.faces} faces · {Math.round(pack.progress * 100)}% explored
+                  {pack.faces} faces · {Math.round(packProgress(pack.code, pack.progress) * 100)}% explored
                 </Text>
                 <View className="mt-2.5">
                   <ProgressBar
-                    value={pack.progress}
+                    value={packProgress(pack.code, pack.progress)}
                     trackClassName={pack.home ? 'bg-paper/15' : 'bg-paper'}
                     height={6}
                   />

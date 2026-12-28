@@ -2,9 +2,10 @@ import { Check, Coins, Crown } from 'lucide-react-native';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Pill, SectionTitle } from '@/components/ui';
+import { LoadingScreen, Pill, SectionTitle } from '@/components/ui';
 import { COLORS } from '@/constants/colors';
-import { COIN_PACKS, MOCK_PROFILE } from '@/lib/mock-data';
+import { useGame } from '@/lib/game-context';
+import { COIN_PACKS } from '@/lib/mock-data';
 
 const PRO_BENEFITS = [
   'Unlimited hearts & no ads',
@@ -13,6 +14,8 @@ const PRO_BENEFITS = [
 ];
 
 export default function ShopScreen() {
+  const { ready, state } = useGame();
+  if (!ready) return <LoadingScreen />;
   return (
     <SafeAreaView className="flex-1 bg-paper" edges={['top']}>
       <ScrollView contentContainerClassName="pb-28" showsVerticalScrollIndicator={false}>
@@ -27,7 +30,7 @@ export default function ShopScreen() {
             <Pill>
               <Coins size={14} color={COLORS.primary} />
               <Text className="font-body-extrabold text-[13px] text-paper">
-                {MOCK_PROFILE.coins.toLocaleString()}
+                {state.coins.toLocaleString()}
               </Text>
             </Pill>
           </View>

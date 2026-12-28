@@ -36,7 +36,7 @@ export default function ResultScreen() {
             </Text>
             <Text className="font-display text-[72px] leading-[76px] text-forest">{score}</Text>
             <Text className="font-body-semibold text-[13px] text-forest/60">
-              Mock round — real stats arrive with real players
+              Rewards already saved to your profile
             </Text>
           </View>
         </View>
@@ -98,7 +98,7 @@ export default function ResultScreen() {
           <PrimaryButton
             label="Play again"
             onPress={() =>
-              router.replace({ pathname: '/(tabs)/play', params: { session: String(Date.now()) } })
+              router.replace({ pathname: '/(tabs)/play', params: { mode: typeof params.mode === 'string' ? params.mode : 'tour', session: String(Date.now()) } })
             }
           />
           <Pressable
@@ -112,7 +112,7 @@ export default function ResultScreen() {
           <View className="flex-row items-center justify-center gap-1.5 pt-1">
             <RotateCcw size={12} color={COLORS.forest} />
             <Text className="font-body-semibold text-[11px] text-forest/40">
-              Sample stats only — nothing is saved yet
+              Sample face stats · your XP, coins and streak are saved locally
             </Text>
           </View>
         </View>

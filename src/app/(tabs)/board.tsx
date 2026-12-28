@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { LoadingScreen } from '@/components/ui';
+import { useGame } from '@/lib/game-context';
 import { LEADERBOARDS, type LeaderboardEntry } from '@/lib/mock-data';
 
 type BoardTab = keyof typeof LEADERBOARDS;
@@ -28,8 +30,15 @@ function PodiumCard({ entry, tall }: { entry: LeaderboardEntry; tall?: boolean }
 }
 
 export default function BoardScreen() {
+  const { ready, state, level } = useGame();
   const [tab, setTab] = useState<BoardTab>('weekly');
-  const entries = LEADERBOARDS[tab];
+  if (!ready) return <LoadingScreen />;
+  // Your row uses real local weekly XP; other rows stay mock until Phase 4.
+  // Re-rank dynamically so your position moves as you earn XP.
+  const entries = LEADERBOARDS[tab]
+    .map((e) => (e.me ? { ...e, xp: state.weeklyXp, flag: '🇱🇰' } : e))
+    .sort((a, b) => b.xp - a.xp)
+    .map((e, i) => ({ ...e, rank: i + 1 }));
   const [first, second, third, ...rest] = entries;
 
   return (
@@ -43,7 +52,7 @@ export default function BoardScreen() {
               : tab === 'friends'
                 ? 'Your friends this week'
                 : 'Sri Lanka · resets Monday'}{' '}
-            · mock data
+            · rivals mock, your XP real
           </Text>
           <View className="mt-5 flex-row rounded-full bg-paper/10 p-1">
             {TABS.map((t) => (
@@ -76,7 +85,7 @@ export default function BoardScreen() {
         <View className="mt-5 gap-2.5 px-4">
           {rest.map((entry) => (
             <View
-              key={`${tab}-${entry.rank}`}
+              key={`${tab}-${entry.name}`}
               accessibilityLabel={`Rank ${entry.rank}, ${entry.name}, ${entry.xp} XP${entry.me ? ', you' : ''}`}
               className={`flex-row items-center gap-3 rounded-[20px] p-3.5 ${
                 entry.me ? 'border-2 border-primary bg-mint' : 'bg-mint/60'
@@ -93,7 +102,7 @@ export default function BoardScreen() {
                   {entry.me ? ' · You' : ''}
                 </Text>
                 <Text className="font-body-semibold text-[12px] text-forest/55">
-                  {entry.me ? 'Keep climbing, Explorer' : 'Explorer'}
+                  {entry.me ? `Level ${level.level} · ${level.title} · this week` : 'Explorer'}
                 </Text>
               </View>
               <Text className="font-body-extrabold text-[14px] text-forest">

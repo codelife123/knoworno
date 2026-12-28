@@ -1,13 +1,24 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Check, Coins, Lightbulb, Scissors, Sparkles, Type, X } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Hearts, Pill, PrimaryButton, ProgressBar } from '@/components/ui';
+import { Hearts, LoadingScreen, Pill, PrimaryButton, ProgressBar } from '@/components/ui';
 import { COLORS } from '@/constants/colors';
 import { GAME } from '@/constants/game';
-import { MOCK_FACES, MOCK_PROFILE } from '@/lib/mock-data';
+import { useGame } from '@/lib/game-context';
+import {
+  buildDeck,
+  formatCountdown,
+  localDateKey,
+  msUntilNextHeart,
+  pickRemovedOption,
+  seededRng,
+  shuffledOptions,
+  type PlayMode,
+} from '@/lib/game-engine';
+import { MOCK_FACES } from '@/lib/mock-data';
 import type { AttemptOutcome } from '@/types';
 
 type Stage = 'ask' | 'names' | 'reveal';
@@ -21,77 +32,130 @@ const CATEGORY_LABEL: Record<string, string> = {
   other: 'Icon',
 };
 
+const MODE_LABEL: Record<PlayMode, string> = {
+  tour: 'World Tour',
+  daily: 'Daily Quiz',
+  country: 'Country pack',
+};
+
 export default function PlayScreen() {
-  const { session } = useLocalSearchParams<{ session?: string }>();
+  const params = useLocalSearchParams<{ mode?: string; country?: string; session?: string }>();
+  const mode: PlayMode = params.mode === 'daily' || params.mode === 'country' ? params.mode : 'tour';
+  const sessionSeed = params.session ?? 'first-session';
+  // New session param = fresh round; same session resumes where you left off
+  // (rewards were already applied per answer, so resuming can't double-pay).
+  return <Round key={`${mode}-${sessionSeed}`} mode={mode} sessionSeed={sessionSeed} />;
+}
+
+function Round({ mode, sessionSeed }: { mode: PlayMode; sessionSeed: string }) {
+  const { ready, state, answer, buyHint, mockAdHeart, finishRound, refresh } = useGame();
   const [index, setIndex] = useState(0);
   const [stage, setStage] = useState<Stage>('ask');
   const [outcome, setOutcome] = useState<AttemptOutcome | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  const [hearts, setHearts] = useState<number>(MOCK_PROFILE.hearts);
+  const [leveledUp, setLeveledUp] = useState(false);
   const [score, setScore] = useState(0);
   const [xpEarned, setXpEarned] = useState(0);
   const [coinsEarned, setCoinsEarned] = useState(0);
   const [correct, setCorrect] = useState(0);
   const [recognized, setRecognized] = useState(0);
-  const [showHint, setShowHint] = useState(false);
+  const [showCategory, setShowCategory] = useState(false);
+  const [removedOption, setRemovedOption] = useState<string | null>(null);
+  const [showFirstLetter, setShowFirstLetter] = useState(false);
+  const [hintMessage, setHintMessage] = useState<string | null>(null);
   const [outOfHearts, setOutOfHearts] = useState(false);
-  const firstRender = useRef(true);
+  const answeredRef = useRef<Set<number>>(new Set());
+  const finishedRef = useRef(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [heartsModalDismissed, setHeartsModalDismissed] = useState(false);
 
-  const reset = useCallback(() => {
-    setIndex(0);
-    setStage('ask');
-    setOutcome(null);
-    setPicked(null);
-    setHearts(MOCK_PROFILE.hearts);
-    setScore(0);
-    setXpEarned(0);
-    setCoinsEarned(0);
-    setCorrect(0);
-    setRecognized(0);
-    setShowHint(false);
-    setOutOfHearts(false);
-  }, []);
+  const deck = useMemo(() => {
+    const ids = buildDeck(MOCK_FACES.map((f) => f.id), mode, sessionSeed, new Date());
+    return ids.map((id) => MOCK_FACES.find((f) => f.id === id)!).filter(Boolean);
+  }, [mode, sessionSeed]);
+  const face = deck[index];
+  const isLast = index === deck.length - 1;
+  const optionSeed = mode === 'daily' ? `daily-${localDateKey(new Date())}` : sessionSeed;
+  const options = useMemo(
+    () => (face ? shuffledOptions(face.name, face.distractors, `${optionSeed}-${face.id}`) : []),
+    [face, optionSeed],
+  );
 
-  // Replay from Result passes a new session param to reset the round.
+  const nextHeartMs = ready ? msUntilNextHeart(state, nowMs) : null;
+
+  // Countdown + refill recalculation while hearts are below full.
   useEffect(() => {
-    if (firstRender.current) {
-      firstRender.current = false;
+    if (!ready || state.hearts >= GAME.hearts.max) return;
+    const id = setInterval(() => {
+      setNowMs(Date.now());
+      refresh();
+    }, 1000);
+    return () => clearInterval(id);
+  }, [ready, state.hearts, refresh]);
+
+  // Modal shows at round start with 0 hearts, or right after a wrong pick
+  // empties hearts; it hides automatically once a heart refills/is granted.
+  const showOutOfHearts =
+    ready && state.hearts <= 0 && !heartsModalDismissed && (stage !== 'reveal' || outOfHearts);
+
+  if (!ready || !face) return <LoadingScreen />;
+
+  const applyOutcome = (claimedKnow: boolean, name: string | null) => {
+    if (answeredRef.current.has(index) || stage === 'reveal') return; // no double-pay
+    if (state.hearts <= 0) {
+      setOutOfHearts(true);
       return;
     }
-    reset();
-  }, [session, reset]);
-
-  const face = MOCK_FACES[index];
-  const isLast = index === MOCK_FACES.length - 1;
-
-  const applyOutcome = (result: AttemptOutcome, name: string | null) => {
-    const delta =
-      result === 'yes-correct'
-        ? GAME.scoring.yesCorrect
-        : result === 'yes-wrong'
-          ? GAME.scoring.yesWrong
-          : GAME.scoring.no;
-    setOutcome(result);
+    answeredRef.current.add(index);
+    const result = answer({
+      faceId: face.id,
+      claimedKnow,
+      pickedName: name,
+      correctName: face.name,
+    });
+    setOutcome(result.outcome);
     setPicked(name);
-    setScore((s) => s + delta.score);
-    setXpEarned((x) => x + delta.xp);
-    setCoinsEarned((c) => c + delta.coins);
-    if (result === 'yes-correct') setCorrect((c) => c + 1);
-    if (result !== 'no') setRecognized((r) => r + 1);
-    const nextHearts = hearts + delta.heartsDelta;
-    setHearts(nextHearts);
+    setLeveledUp(result.leveledUp);
+    setScore((s) => s + result.scoreDelta);
+    setXpEarned((x) => x + result.xpDelta);
+    setCoinsEarned((c) => c + result.coinsDelta);
+    if (result.outcome === 'yes-correct') setCorrect((c) => c + 1);
+    if (result.outcome !== 'no') setRecognized((r) => r + 1);
     setStage('reveal');
-    if (nextHearts <= 0) setOutOfHearts(true);
+    if (result.state.hearts <= 0) { setHeartsModalDismissed(false); setOutOfHearts(true); }
+  };
+
+  const handlePaidHint = (hint: 'remove-one' | 'first-letter') => {
+    if (stage !== 'names') return;
+    if (hint === 'remove-one' && removedOption) return;
+    if (hint === 'first-letter' && showFirstLetter) return;
+    if (!buyHint(hint)) {
+      setHintMessage(`Need 50 coins for that hint — you have ${state.coins}.`);
+      return;
+    }
+    setHintMessage(null);
+    if (hint === 'remove-one') {
+      setRemovedOption(
+        pickRemovedOption(options, face.name, seededRng(`${optionSeed}-${face.id}-remove`)),
+      );
+    } else {
+      setShowFirstLetter(true);
+    }
   };
 
   const next = () => {
     if (isLast) {
+      if (!finishedRef.current) {
+        finishedRef.current = true;
+        finishRound();
+      }
       router.push({
         pathname: '/result',
         params: {
+          mode,
           score: String(score),
           correct: String(correct),
-          total: String(MOCK_FACES.length),
+          total: String(deck.length),
           xp: String(xpEarned),
           coins: String(coinsEarned),
           recognized: String(recognized),
@@ -103,10 +167,16 @@ export default function PlayScreen() {
     setStage('ask');
     setOutcome(null);
     setPicked(null);
-    setShowHint(false);
+    setLeveledUp(false);
+    setShowCategory(false);
+    setRemovedOption(null);
+    setShowFirstLetter(false);
+    setHintMessage(null);
   };
 
   const pct = (rate: number) => `${Math.round(rate * 100)}%`;
+  const removeUsed = removedOption !== null;
+  const canAffordHint = state.coins >= GAME.hintCosts.removeOneWrongName;
 
   return (
     <SafeAreaView className="flex-1 bg-paper" edges={['top']}>
@@ -114,12 +184,19 @@ export default function PlayScreen() {
         {/* Header */}
         <View className="rounded-b-[28px] bg-forest px-5 pb-5 pt-4">
           <View className="flex-row items-center justify-between">
-            <Hearts hearts={hearts} />
+            <View>
+              <Hearts hearts={state.hearts} />
+              {nextHeartMs !== null ? (
+                <Text className="mt-1 font-body-bold text-[11px] text-paper/60">
+                  Next heart in {formatCountdown(nextHeartMs)}
+                </Text>
+              ) : null}
+            </View>
             <View className="flex-row items-center gap-2">
               <Pill>
                 <Coins size={14} color={COLORS.primary} />
                 <Text className="font-body-extrabold text-[13px] text-paper">
-                  {(MOCK_PROFILE.coins + coinsEarned).toLocaleString()}
+                  {state.coins.toLocaleString()}
                 </Text>
               </Pill>
               <Pill tone="primary">
@@ -129,7 +206,7 @@ export default function PlayScreen() {
           </View>
           <View className="mt-4 flex-row items-center justify-between">
             <Text className="font-body-extrabold text-[12px] uppercase tracking-[2px] text-paper/60">
-              Face {index + 1} / {MOCK_FACES.length}
+              {MODE_LABEL[mode]} · Face {index + 1} / {deck.length}
             </Text>
             <Pill tone="mint">
               <Text className="font-body-extrabold text-[11px] uppercase tracking-[1px] text-forest">
@@ -138,7 +215,7 @@ export default function PlayScreen() {
             </Pill>
           </View>
           <View className="mt-3">
-            <ProgressBar value={(index + 1) / MOCK_FACES.length} trackClassName="bg-paper/15" height={6} />
+            <ProgressBar value={(index + 1) / deck.length} trackClassName="bg-paper/15" height={6} />
           </View>
         </View>
 
@@ -173,38 +250,97 @@ export default function PlayScreen() {
                         ? 'Face known, name missed'
                         : 'Now you know'}
               </Text>
-              {showHint && stage !== 'reveal' ? (
-                <Text className="mt-1.5 font-body-bold text-[13px] text-primary">{face.hint}</Text>
+              {showCategory && stage !== 'reveal' ? (
+                <Text className="mt-1.5 font-body-bold text-[13px] text-primary">
+                  {CATEGORY_LABEL[face.category]} from {face.countryName}
+                </Text>
+              ) : null}
+              {showFirstLetter && stage === 'names' ? (
+                <Text className="mt-1.5 font-body-bold text-[13px] text-primary">
+                  Their name starts with “{face.name.charAt(0)}”
+                </Text>
               ) : null}
             </View>
           </View>
         </View>
 
-        {/* Hints — visual only in Phase 2 */}
+        {/* Hints — category free; paid hints enforced in Phase 3 */}
         {stage !== 'reveal' ? (
-          <View className="mt-4 flex-row gap-2 px-4">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Free hint: category and country. ${CATEGORY_LABEL[face.category]} from ${face.countryName}`}
-              onPress={() => setShowHint(true)}
-              className="min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-full bg-mint px-2 active:opacity-80">
-              <Lightbulb size={14} color={COLORS.forest} />
-              <Text className="font-body-extrabold text-[12px] text-forest">
-                {`${CATEGORY_LABEL[face.category]} · Free`}
+          <View className="mt-4 px-4">
+            <View className="flex-row gap-2">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Free hint: category and country. ${CATEGORY_LABEL[face.category]} from ${face.countryName}`}
+                accessibilityState={{ disabled: showCategory }}
+                disabled={showCategory}
+                onPress={() => setShowCategory(true)}
+                className={`min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-full px-2 ${
+                  showCategory ? 'bg-mint/60' : 'bg-mint active:opacity-80'
+                }`}>
+                <Lightbulb size={14} color={COLORS.forest} />
+                <Text className="font-body-extrabold text-[12px] text-forest">
+                  {showCategory ? 'Hint shown' : `${CATEGORY_LABEL[face.category]} · Free`}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  removeUsed
+                    ? 'Remove one wrong name hint already used'
+                    : `Remove one wrong name hint, 50 coins${stage !== 'names' ? ', available after you say Yes' : ''}`
+                }
+                accessibilityState={{ disabled: stage !== 'names' || removeUsed || !canAffordHint }}
+                disabled={stage !== 'names' || removeUsed || !canAffordHint}
+                onPress={() => handlePaidHint('remove-one')}
+                className={`min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-full px-2 ${
+                  stage === 'names' && !removeUsed && canAffordHint
+                    ? 'bg-mint active:opacity-80'
+                    : 'bg-mint/60'
+                }`}>
+                <Scissors size={14} color={COLORS.forest} />
+                <Text
+                  className={`font-body-extrabold text-[12px] ${
+                    stage === 'names' && !removeUsed && canAffordHint ? 'text-forest' : 'text-forest/60'
+                  }`}>
+                  {removeUsed ? 'Removed ✓' : 'Remove one · 50'}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  showFirstLetter
+                    ? 'First letter hint already used'
+                    : `First letter hint, 50 coins${stage !== 'names' ? ', available after you say Yes' : ''}`
+                }
+                accessibilityState={{ disabled: stage !== 'names' || showFirstLetter || !canAffordHint }}
+                disabled={stage !== 'names' || showFirstLetter || !canAffordHint}
+                onPress={() => handlePaidHint('first-letter')}
+                className={`min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-full px-2 ${
+                  stage === 'names' && !showFirstLetter && canAffordHint
+                    ? 'bg-mint active:opacity-80'
+                    : 'bg-mint/60'
+                }`}>
+                <Type size={14} color={COLORS.forest} />
+                <Text
+                  className={`font-body-extrabold text-[12px] ${
+                    stage === 'names' && !showFirstLetter && canAffordHint
+                      ? 'text-forest'
+                      : 'text-forest/60'
+                  }`}>
+                  {showFirstLetter ? `Starts “${face.name.charAt(0)}”` : 'First letter · 50'}
+                </Text>
+              </Pressable>
+            </View>
+            {stage === 'names' && !canAffordHint && !removeUsed && !showFirstLetter ? (
+              <Text className="mt-2 text-center font-body-semibold text-[11px] text-forest/50">
+                Paid hints need 50 coins — you have {state.coins}. Correct answers earn 10.
               </Text>
-            </Pressable>
-            <View
-              accessibilityLabel="Remove one wrong name hint, 50 coins, coming in Phase 3"
-              className="min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-full bg-mint/60 px-2">
-              <Scissors size={14} color={COLORS.forest} />
-              <Text className="font-body-extrabold text-[12px] text-forest/60">Remove one · 50</Text>
-            </View>
-            <View
-              accessibilityLabel="First letter hint, 50 coins, coming in Phase 3"
-              className="min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-full bg-mint/60 px-2">
-              <Type size={14} color={COLORS.forest} />
-              <Text className="font-body-extrabold text-[12px] text-forest/60">First letter · 50</Text>
-            </View>
+            ) : null}
+            {hintMessage ? (
+              <Text className="mt-2 text-center font-body-semibold text-[11px] text-forest/60">
+                {hintMessage}
+              </Text>
+            ) : null}
           </View>
         ) : null}
 
@@ -214,14 +350,14 @@ export default function PlayScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Yes, I know them"
-              onPress={() => setStage('names')}
+              onPress={() => (state.hearts <= 0 ? setOutOfHearts(true) : setStage('names'))}
               className="min-h-[60px] flex-1 items-center justify-center rounded-full bg-primary active:opacity-80">
               <Text className="font-body-extrabold text-[17px] text-forest">Yes, I know</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="No, I don't know them"
-              onPress={() => applyOutcome('no', null)}
+              onPress={() => applyOutcome(false, null)}
               className="min-h-[60px] flex-1 items-center justify-center rounded-full border-2 border-forest bg-paper active:opacity-80">
               <Text className="font-body-extrabold text-[17px] text-forest">No</Text>
             </Pressable>
@@ -230,23 +366,38 @@ export default function PlayScreen() {
 
         {stage === 'names' ? (
           <View className="mt-5 gap-2.5 px-4">
-            {face.options.map((option, i) => (
-              <Pressable
-                key={option}
-                accessibilityRole="button"
-                accessibilityLabel={`Pick ${option}`}
-                onPress={() =>
-                  applyOutcome(option === face.name ? 'yes-correct' : 'yes-wrong', option)
-                }
-                className="min-h-[60px] flex-row items-center gap-3 rounded-[18px] border border-mint bg-paper px-5 py-4 active:bg-mint">
-                <View className="h-8 w-8 items-center justify-center rounded-full border border-mint bg-paper">
-                  <Text className="font-body-extrabold text-[12px] text-forest/60">
-                    {String.fromCharCode(65 + i)}
+            {options.map((option, i) => {
+              const removed = option === removedOption;
+              return (
+                <Pressable
+                  key={option}
+                  accessibilityRole="button"
+                  accessibilityLabel={removed ? `${option}, removed by hint` : `Pick ${option}`}
+                  accessibilityState={{ disabled: removed }}
+                  disabled={removed}
+                  onPress={() => applyOutcome(true, option)}
+                  className={`min-h-[60px] flex-row items-center gap-3 rounded-[18px] border px-5 py-4 ${
+                    removed ? 'border-mint bg-mint/50 opacity-60' : 'border-mint bg-paper active:bg-mint'
+                  }`}>
+                  <View className="h-8 w-8 items-center justify-center rounded-full border border-mint bg-paper">
+                    <Text className="font-body-extrabold text-[12px] text-forest/60">
+                      {String.fromCharCode(65 + i)}
+                    </Text>
+                  </View>
+                  <Text
+                    className={`font-body-extrabold text-[15px] text-forest ${
+                      removed ? 'line-through' : ''
+                    }`}>
+                    {option}
                   </Text>
-                </View>
-                <Text className="font-body-extrabold text-[15px] text-forest">{option}</Text>
-              </Pressable>
-            ))}
+                  {removed ? (
+                    <Text className="ml-auto font-body-bold text-[11px] uppercase tracking-[1px] text-forest/50">
+                      Removed
+                    </Text>
+                  ) : null}
+                </Pressable>
+              );
+            })}
             <Text className="mt-1 text-center font-body-semibold text-[11px] text-forest/40">
               Wrong pick costs 1 heart
             </Text>
@@ -264,9 +415,9 @@ export default function PlayScreen() {
                 ) : (
                   <Sparkles size={18} color={COLORS.forest} />
                 )}
-                <Text className="font-display-bold text-[18px] text-forest">
+                <Text className="flex-1 font-display-bold text-[18px] text-forest">
                   {outcome === 'yes-correct'
-                    ? `+100 pts · +50 XP · +10 coins`
+                    ? `+100 pts · +50 XP · +10 coins${leveledUp ? ' · Level up!' : ''}`
                     : outcome === 'yes-wrong'
                       ? `You picked ${picked}. That was ${face.name} — −1 heart`
                       : `Honest No · +10 pts. That was ${face.name}`}
@@ -306,7 +457,7 @@ export default function PlayScreen() {
                 </View>
               </View>
               <Text className="mt-3 font-body-bold text-[10px] uppercase tracking-[1.5px] text-forest/40">
-                Sample stats · mock data
+                Sample stats · mock data · rewards saved
               </Text>
             </View>
             <View className="mt-4">
@@ -317,7 +468,13 @@ export default function PlayScreen() {
       </ScrollView>
 
       {/* Out of hearts */}
-      <Modal visible={outOfHearts} transparent animationType="fade" onRequestClose={() => setOutOfHearts(false)}>
+      <Modal
+        visible={showOutOfHearts}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (state.hearts > 0) setOutOfHearts(false);
+        }}>
         <View className="flex-1 items-center justify-center bg-forest/70 px-5">
           <View className="w-full rounded-[32px] bg-paper p-6">
             <Text className="text-center text-[44px]">😵‍💫</Text>
@@ -325,7 +482,8 @@ export default function PlayScreen() {
               Out of{'\n'}Hearts!
             </Text>
             <Text className="mx-auto mt-3 max-w-[260px] text-center font-body-semibold text-[14px] leading-[20px] text-forest/60">
-              Every legend stumbled before shining. Hearts refill 1 every 30 minutes.
+              Every legend stumbled before shining. Hearts refill 1 every 30 minutes — your
+              progress is saved.
             </Text>
             <View className="mt-5 flex-row gap-3">
               <View className="flex-1 rounded-[20px] bg-mint p-4">
@@ -333,7 +491,7 @@ export default function PlayScreen() {
                   Progress saved
                 </Text>
                 <Text className="mt-1 font-display-bold text-[22px] text-forest">
-                  {index + 1}/{MOCK_FACES.length}
+                  {index + 1}/{deck.length}
                 </Text>
                 <Text className="font-body-semibold text-[11px] text-forest/60">faces seen</Text>
               </View>
@@ -341,15 +499,19 @@ export default function PlayScreen() {
                 <Text className="font-body-extrabold text-[10px] uppercase tracking-[1.5px] text-forest/50">
                   Next heart
                 </Text>
-                <Text className="mt-1 font-display-bold text-[22px] text-forest">30:00</Text>
-                <Text className="font-body-semibold text-[11px] text-forest/60">mock timer</Text>
+                <Text className="mt-1 font-display-bold text-[22px] text-forest">
+                  {nextHeartMs !== null ? formatCountdown(nextHeartMs) : '—'}
+                </Text>
+                <Text className="font-body-semibold text-[11px] text-forest/60">
+                  local timer · server in Phase 4
+                </Text>
               </View>
             </View>
             <View className="mt-5 gap-2.5">
               <PrimaryButton
-                label="Watch ad for +1 heart (placeholder)"
+                label="Watch ad for +1 heart (mock)"
                 onPress={() => {
-                  setHearts(1);
+                  mockAdHeart();
                   setOutOfHearts(false);
                 }}
               />
@@ -358,6 +520,7 @@ export default function PlayScreen() {
                 accessibilityLabel="Go Pro for unlimited hearts"
                 onPress={() => {
                   setOutOfHearts(false);
+                  setHeartsModalDismissed(true);
                   router.navigate('/(tabs)/shop');
                 }}
                 className="min-h-[52px] items-center justify-center rounded-full bg-forest active:opacity-80">
@@ -368,7 +531,7 @@ export default function PlayScreen() {
                 accessibilityLabel="Back to home"
                 onPress={() => {
                   setOutOfHearts(false);
-                  reset();
+                  setHeartsModalDismissed(true);
                   router.navigate('/(tabs)');
                 }}
                 className="min-h-[48px] items-center justify-center rounded-full active:opacity-70">

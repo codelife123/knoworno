@@ -1,7 +1,7 @@
 import type { FaceStats, Person } from '@/types';
 
 /**
- * Phase 2 mock data only. Percentages below are sample UI data, clearly
+ * Mock faces/packs/board only (Phase 3 profile is real local state). Percentages below are sample UI data, clearly
  * labelled "Sample stats" in the app — real stats come from first attempts
  * by real players (Phase 4), never invented for launch.
  */
@@ -14,21 +14,6 @@ export interface MockFace extends Person {
   options: [string, string, string];
   stats: FaceStats;
 }
-
-export const MOCK_PROFILE = {
-  username: 'You',
-  countryCode: 'LK',
-  countryName: 'Sri Lanka',
-  flag: '🇱🇰',
-  ageGroup: '18-24',
-  streak: 7,
-  level: 12,
-  title: 'Explorer',
-  xp: 2450,
-  xpMax: 3000,
-  coins: 1250,
-  hearts: 3,
-} as const;
 
 export const MOCK_FACES: MockFace[] = [
   {

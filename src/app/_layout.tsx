@@ -16,6 +16,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 
 import { COLORS } from '@/constants/colors';
+import { GameProvider } from '@/lib/game-context';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -58,10 +59,12 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider value={KnowOrNoTheme}>
+      <GameProvider>
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: COLORS.paper } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="result" options={{ presentation: 'card', gestureEnabled: false }} />
       </Stack>
+      </GameProvider>
     </ThemeProvider>
   );
 }

@@ -90,3 +90,12 @@ export function Hearts({ hearts, max = 3, size = 20 }: { hearts: number; max?: n
     </View>
   );
 }
+
+export function LoadingScreen({ label = 'Loading your explorer…' }: { label?: string }) {
+  return (
+    <View className="flex-1 items-center justify-center bg-paper px-6">
+      <Text className="font-display text-[28px] text-forest">KnowOrNo</Text>
+      <Text className="mt-2 font-body-semibold text-[13px] text-forest/60">{label}</Text>
+    </View>
+  );
+}

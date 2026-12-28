@@ -1,7 +1,7 @@
 /**
  * Approved KnowOrNo scoring/economy constants (2026-12-28).
- * Phase 1 only records these values; game logic lands in Phase 3 and
- * XP/coins/hearts will be applied server-side in Phase 4.
+ * Applied locally by src/lib/game-engine.ts in Phase 3;
+ * XP/coins/hearts move server-side in Phase 4.
  */
 export const GAME = {
   roundLength: 10,
