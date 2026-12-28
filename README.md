@@ -13,7 +13,11 @@ Country packs, Daily Challenge and leaderboards structure the game
 
 - **Phase 1 — Scaffold + Foundation: done.** Expo SDK 58, TypeScript,
   Expo Router, NativeWind palette, Supabase stub, types and game constants.
-- Phase 2 — Screens matching the wireframe, mock data only.
+- **Phase 2 — Mock screens + playable flow: done.** Home, Play, Board and
+  Shop tabs plus a Result screen, matching the wireframe adapted to the
+  Yes/No → 3-names loop. Clickable with local mock state only: 10 mock
+  faces with initials placeholders (no photos yet), percentages labelled
+  "Sample stats", nothing persisted, shop buttons are placeholders.
 - Phase 3 — Game logic: hearts, XP/coins, hints.
 - Phase 4 — Supabase: Auth, RPCs, leaderboard. Mock data until then.
 - Phase 5 — Monetization placeholders (RevenueCat, AdMob rewarded).
@@ -79,10 +83,10 @@ npx expo export --platform android
 
 ## Layout
 
-- `src/app/` — Expo Router routes (Home, Explore tabs in Phase 1)
+- `src/app/` — Expo Router routes: `(tabs)/` Home/Play/Board/Shop + `result.tsx`
 - `src/components/` — shared components
 - `src/constants/` — `colors.ts`, `game.ts`, `theme.ts`
-- `src/lib/` — `supabase.ts` stub
+- `src/lib/` — `supabase.ts` stub, `mock-data.ts` (Phase 2 mock faces/packs/board)
 - `src/types/` — Person/Face, UserProfile, FaceStats, attempts
 - `docs/` — spec summary and v2 wireframe
 
