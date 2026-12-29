@@ -26,11 +26,20 @@ Country packs, Daily Challenge and leaderboards structure the game
   titles from cumulative XP, daily streak, weekly XP reset Monday,
   World Tour shuffle + date-seeded Daily deck. Local clock only — server
   time and anti-cheat arrive with Supabase.
-- Phase 4 — Supabase: Auth, RPCs, leaderboard. Mock faces/board rivals
-  until then; your profile/XP/coins/hearts are already real locally.
+- **Phase 4A — Supabase foundation + Auth + onboarding: done (code).**
+  Migration SQL (`supabase/migrations/20261229120000_phase4a_foundation.sql`:
+  schema, RLS with no direct client writes, onboarding/refill/profile/
+  delete RPCs, seed packs + 10 mock faces), Google PKCE + email magic-link
+  sign-in, onboarding (unique username, country, age group, 13+ gate),
+  route guard, setup-pending screen until the SQL is pasted in the
+  dashboard. Gameplay still uses the Phase 3 local profile — no fake sync.
+  Setup steps: `docs/phase4a-setup.md`.
+- Phase 4B — Server gameplay: server-issued rounds, `apply_game_result`,
+  real recognition/name stats, leaderboard sync. Mock faces/board rivals
+  until then.
 - Phase 5 — Monetization placeholders (RevenueCat, AdMob rewarded).
 
-No typing/Hard mode. Login will be required; country and age group are
+No typing/Hard mode. Login is required when Supabase is configured; country and age group are
 confirmed in onboarding after sign-in (Google does not reliably provide them).
 
 ## Stack
@@ -67,7 +76,7 @@ Constants live in `src/constants/game.ts`.
 
 ```bash
 npm install
-cp .env.example .env   # optional until Phase 4; app runs local-first
+cp .env.example .env   # fill in Supabase values; without it, local demo mode
 npx expo start
 ```
 
@@ -75,11 +84,12 @@ Environment variables (`.env`, never committed):
 
 ```bash
 EXPO_PUBLIC_SUPABASE_URL=
-EXPO_PUBLIC_SUPABASE_ANON_KEY=
+EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
 ```
 
-Without them, `src/lib/supabase.ts` exports `supabase = null` and
-`isSupabaseConfigured = false`.
+Without them, `src/lib/supabase.ts` exports `supabase = null` and the app
+runs in local demo mode. Legacy `EXPO_PUBLIC_SUPABASE_ANON_KEY` also works.
+Never put the secret/service-role key or DB password in `.env`.
 
 ## Verification
 
@@ -96,7 +106,9 @@ npx expo export --platform android
 - `src/components/` — shared components
 - `src/constants/` — `colors.ts`, `game.ts`, `theme.ts`
 - `src/lib/` — `game-engine.ts` (pure rules), `game-storage.ts`,
-  `game-context.tsx`, `supabase.ts` stub, `mock-data.ts` (mock faces/packs/board)
+  `game-context.tsx`, `supabase.ts`, `auth-context.tsx`, `auth-helpers.ts`,
+  `countries.ts`, `mock-data.ts` (mock faces/packs/board)
+- `supabase/migrations/` — Phase 4A SQL to paste in the dashboard
 - `src/types/` — Person/Face, UserProfile, FaceStats, attempts
 - `docs/` — spec summary and v2 wireframe
 

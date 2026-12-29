@@ -1,10 +1,12 @@
 import { router } from 'expo-router';
 import { Coins, Flame, Lock, Play, Zap } from 'lucide-react-native';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Hearts, LoadingScreen, Pill, ProgressBar, SectionTitle } from '@/components/ui';
 import { COLORS } from '@/constants/colors';
+import { useAuth } from '@/lib/auth-context';
+import { countryName, flagEmoji } from '@/lib/countries';
 import { useGame } from '@/lib/game-context';
 import { formatCountdown, msUntilNextHeart } from '@/lib/game-engine';
 import { COUNTRY_PACKS, MOCK_FACES } from '@/lib/mock-data';
@@ -19,6 +21,7 @@ const MODES = [
 
 export default function HomeScreen() {
   const { ready, state, level, refresh } = useGame();
+  const auth = useAuth();
   const [nowMs, setNowMs] = useState(() => Date.now());
   // Tick once a second only while a heart refill countdown is visible.
   const nextHeartMs = ready ? msUntilNextHeart(state, nowMs) : null;
@@ -203,6 +206,82 @@ export default function HomeScreen() {
               </View>
             </Pressable>
           ))}
+        </View>
+
+        {/* Account (Phase 4A: identity only; gameplay sync lands in 4B) */}
+        <SectionTitle>Account</SectionTitle>
+        <View className="mx-4 rounded-[24px] bg-mint p-4">
+          {auth.configured && auth.profile ? (
+            <>
+              <View className="flex-row items-center gap-3">
+                {auth.profile.avatarUrl ? (
+                  <Image
+                    source={{ uri: auth.profile.avatarUrl }}
+                    accessibilityLabel="Your avatar"
+                    className="h-12 w-12 rounded-full bg-paper"
+                  />
+                ) : (
+                  <View className="h-12 w-12 items-center justify-center rounded-full bg-forest">
+                    <Text className="font-body-extrabold text-[15px] text-primary">
+                      {(auth.profile.username ?? '?').slice(0, 2).toUpperCase()}
+                    </Text>
+                  </View>
+                )}
+                <View className="flex-1">
+                  <Text className="font-display-bold text-[17px] text-forest">
+                    @{auth.profile.username ?? 'explorer'}
+                  </Text>
+                  <Text className="font-body-semibold text-[12px] text-forest/60">
+                    {flagEmoji(auth.profile.countryCode ?? 'LK')}{' '}
+                    {countryName(auth.profile.countryCode)}
+                    {auth.profile.ageGroup ? ` · ${auth.profile.ageGroup}` : ''}
+                  </Text>
+                </View>
+              </View>
+              <Text className="mt-3 font-body-semibold text-[12px] leading-[17px] text-forest/60">
+                Signed in. Gameplay still uses your local profile until server
+                sync lands in Phase 4B.
+              </Text>
+              <View className="mt-4 flex-row gap-3">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Sign out"
+                  onPress={() => auth.signOut()}
+                  className="min-h-[48px] flex-1 items-center justify-center rounded-full bg-forest active:opacity-80">
+                  <Text className="font-body-extrabold text-[14px] text-paper">Sign out</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete account"
+                  onPress={() =>
+                    Alert.alert(
+                      'Delete account?',
+                      'This permanently deletes your KnowOrNo account and server data. Local demo progress on this device stays.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Delete',
+                          style: 'destructive',
+                          onPress: async () => {
+                            const { error } = await auth.deleteAccount();
+                            if (error) Alert.alert('Could not delete account', error);
+                          },
+                        },
+                      ],
+                    )
+                  }
+                  className="min-h-[48px] flex-1 items-center justify-center rounded-full bg-paper active:opacity-80">
+                  <Text className="font-body-extrabold text-[14px] text-forest">Delete account</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : (
+            <Text className="font-body-semibold text-[13px] leading-[19px] text-forest/70">
+              {auth.configured
+                ? 'Local demo mode. Sign in from a fresh launch to use your server profile.'
+                : 'Local demo mode — add Supabase values to .env to enable sign-in. See docs/phase4a-setup.md.'}
+            </Text>
+          )}
         </View>
       </ScrollView>
     </SafeAreaView>
