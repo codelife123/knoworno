@@ -44,12 +44,16 @@ before launch).
 2. Supabase Dashboard → **SQL Editor** → New query.
 3. Paste the whole file → **Run**. It should finish with no errors.
 4. It is idempotent where practical, so re-running after a partial
-   failure is safe.
+   failure is safe. If you already pasted an earlier version of this
+   file, paste the updated file once more and run it — the audit fixes
+   (onboarding guard, username-only leaderboard views) are folded in
+   and re-pasting is safe.
 
 What it creates: `profiles`, `country_packs`, `people`, `pack_people`,
 `game_sessions`, `attempts`, `weekly_scores`, `hint_purchases`,
 `user_progress`; views `face_stats`, `leaderboard_weekly`,
-`leaderboard_country` (public-safe fields only — no email/age);
+`leaderboard_country` (username-only — no Google display name/avatar,
+no email/age);
 RPCs `complete_onboarding`, `refill_hearts`, `get_my_profile`,
 `delete_my_account`; profile-creation trigger on sign-up; RLS on every
 table with **no direct client writes** (economy changes only via RPCs);
@@ -77,6 +81,13 @@ where pronamespace = 'public'::regnamespace
   and proname in ('complete_onboarding','refill_hearts',
                   'get_my_profile','delete_my_account');
 -- grants should include authenticated, not anon/public
+
+-- Leaderboard views are username-only:
+select column_name from information_schema.columns
+where table_schema = 'public' and table_name = 'leaderboard_weekly'
+order by ordinal_position;
+-- expected: rank, username, country_code, weekly_xp, weekly_score,
+-- week_start_date (no display_name, no avatar_url)
 ```
 
 Also check Dashboard → Advisors → Security: no RLS-disabled or

@@ -1,6 +1,9 @@
 -- KnowOrNo Phase 4A foundation: schema, RLS, RPCs, seed.
 -- Paste once into Supabase Dashboard -> SQL Editor -> Run.
--- Idempotent where practical. No service-role/secret values belong here.
+-- Idempotent where practical, so re-pasting this updated file is safe if
+-- an earlier version already ran (audit patch folded in 2026-12-30:
+-- complete_onboarding ALREADY_ONBOARDED guard, username-only leaderboard
+-- views). No service-role/secret values belong here.
 -- Server gameplay RPCs (start_round / apply_game_result) land in Phase 4B;
 -- tables below are ready for them and clients get no direct write access.
 
@@ -251,12 +254,26 @@ begin
   insert into public.profiles (user_id) values (v_user_id)
   on conflict (user_id) do nothing;
 
+  select * into v_profile from public.profiles where user_id = v_user_id;
+
+  -- Already onboarded: same values again = safe retry (app may have missed
+  -- the first response); different values cannot change the profile here.
+  if v_profile.onboarded_at is not null then
+    if v_profile.username = v_username
+       and v_profile.country_code = v_country
+       and v_profile.age_group = p_age_group then
+      return v_profile;
+    end if;
+    raise exception 'ALREADY_ONBOARDED: profile details cannot be changed here'
+      using errcode = 'P0001';
+  end if;
+
   begin
     update public.profiles
     set username = v_username,
         country_code = v_country,
         age_group = p_age_group,
-        onboarded_at = coalesce(onboarded_at, now())
+        onboarded_at = now()
     where user_id = v_user_id
     returning * into v_profile;
   exception when unique_violation then
@@ -362,8 +379,10 @@ revoke execute on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
 
 -- ---------------------------------------------------------------- views
--- Views run as owner and intentionally expose only public-safe fields
--- (no email, no age group). Grant select to authenticated only.
+-- Views run as owner and intentionally expose only public-safe fields:
+-- leaderboard views are username-only (no Google display_name/avatar_url,
+-- no email, no age group) so 13-17 profiles are not identifiable.
+-- Grant select to authenticated only.
 create or replace view public.face_stats as
 select
   person_id,
@@ -375,12 +394,13 @@ from public.attempts
 where is_first_attempt
 group by person_id;
 
-create or replace view public.leaderboard_weekly as
+-- DROP first: CREATE OR REPLACE VIEW cannot remove columns, and re-pasting
+-- over the earlier version must drop display_name/avatar_url.
+drop view if exists public.leaderboard_weekly;
+create view public.leaderboard_weekly as
 select
   row_number() over (order by ws.xp desc, ws.updated_at asc) as rank,
   p.username,
-  p.display_name,
-  p.avatar_url,
   p.country_code,
   ws.xp as weekly_xp,
   ws.score as weekly_score,
@@ -390,14 +410,13 @@ join public.profiles p on p.user_id = ws.user_id
 where ws.week_start_date = date_trunc('week', now() at time zone 'utc')::date
   and p.onboarded_at is not null;
 
-create or replace view public.leaderboard_country as
+drop view if exists public.leaderboard_country;
+create view public.leaderboard_country as
 select
   row_number() over (
     partition by p.country_code order by ws.xp desc, ws.updated_at asc
   ) as rank,
   p.username,
-  p.display_name,
-  p.avatar_url,
   p.country_code,
   ws.xp as weekly_xp,
   ws.score as weekly_score,
