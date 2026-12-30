@@ -14,6 +14,8 @@ export interface ServerProfile {
   hearts: number;
   streak: number;
   weeklyXp: number;
+  heartsUpdatedAt: string | null;
+  nextRefillAt: string | null;
   onboardedAt: string | null;
 }
 
@@ -142,6 +144,8 @@ export function mapProfileRow(row: ProfileRow | null | undefined): ServerProfile
     hearts: num(row.hearts),
     streak: num(row.streak),
     weeklyXp: num(row.weekly_xp),
+    heartsUpdatedAt: str(row.hearts_updated_at),
+    nextRefillAt: str(row.next_refill_at),
     onboardedAt: str(row.onboarded_at),
   };
 }

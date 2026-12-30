@@ -47,6 +47,10 @@ interface AuthState {
     ageGroup: AgeGroup;
   }) => Promise<{ error: string | null }>;
   refreshProfile: () => Promise<void>;
+  /** True when gameplay must use the server profile (Phase 4B). */
+  serverMode: boolean;
+  /** Adopt a profile snapshot returned by a gameplay RPC. */
+  applyServerProfile: (profile: ServerProfile | null) => void;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<{ error: string | null }>;
   continueLocalDemo: () => void;
@@ -184,6 +188,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: null };
   }, []);
 
+  const applyServerProfile = useCallback((next: ServerProfile | null) => {
+    if (next) setProfile(next);
+  }, []);
+
   const value = useMemo<AuthState>(
     () => ({
       configured: isSupabaseConfigured,
@@ -198,6 +206,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithEmail,
       completeOnboarding,
       refreshProfile,
+      serverMode:
+        isSupabaseConfigured && !localDemo && !setupRequired && !!profile?.onboardedAt,
+      applyServerProfile,
       signOut,
       deleteAccount,
       continueLocalDemo: () => setLocalDemo(true),
@@ -205,7 +216,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       loading, session, profile, setupRequired, localDemo, error,
       signInWithGoogle, signInWithEmail, completeOnboarding,
-      refreshProfile, signOut, deleteAccount,
+      refreshProfile, applyServerProfile, signOut, deleteAccount,
     ],
   );
 

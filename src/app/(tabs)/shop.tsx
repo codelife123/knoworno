@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LoadingScreen, Pill, SectionTitle } from '@/components/ui';
 import { COLORS } from '@/constants/colors';
+import { useAuth } from '@/lib/auth-context';
 import { useGame } from '@/lib/game-context';
 import { COIN_PACKS } from '@/lib/mock-data';
 
@@ -15,7 +16,9 @@ const PRO_BENEFITS = [
 
 export default function ShopScreen() {
   const { ready, state } = useGame();
-  if (!ready) return <LoadingScreen />;
+  const auth = useAuth();
+  if (!auth.serverMode && !ready) return <LoadingScreen />;
+  const coins = auth.serverMode ? (auth.profile?.coins ?? 0) : state.coins;
   return (
     <SafeAreaView className="flex-1 bg-paper" edges={['top']}>
       <ScrollView contentContainerClassName="pb-28" showsVerticalScrollIndicator={false}>
@@ -30,7 +33,7 @@ export default function ShopScreen() {
             <Pill>
               <Coins size={14} color={COLORS.primary} />
               <Text className="font-body-extrabold text-[13px] text-paper">
-                {state.coins.toLocaleString()}
+                {coins.toLocaleString()}
               </Text>
             </Pill>
           </View>

@@ -26,17 +26,23 @@ Country packs, Daily Challenge and leaderboards structure the game
   titles from cumulative XP, daily streak, weekly XP reset Monday,
   World Tour shuffle + date-seeded Daily deck. Local clock only — server
   time and anti-cheat arrive with Supabase.
-- **Phase 4A — Supabase foundation + Auth + onboarding: done (code).**
-  Migration SQL (`supabase/migrations/20261229120000_phase4a_foundation.sql`:
-  schema, RLS with no direct client writes, onboarding/refill/profile/
-  delete RPCs, seed packs + 10 mock faces), Google PKCE + email magic-link
-  sign-in, onboarding (unique username, country, age group, 13+ gate),
-  route guard, setup-pending screen until the SQL is pasted in the
-  dashboard. Gameplay still uses the Phase 3 local profile — no fake sync.
+- **Phase 4A — Supabase foundation + Auth + onboarding: done, tested.**
+  Migration SQL (schema, RLS with no direct client writes,
+  onboarding/refill/profile/delete RPCs, seed packs + 10 faces),
+  Google PKCE + email magic-link sign-in, onboarding (unique username,
+  country, age group, 13+ gate), route guard, setup-pending screen.
   Setup steps: `docs/phase4a-setup.md`.
-- Phase 4B — Server gameplay: server-issued rounds, `apply_game_result`,
-  real recognition/name stats, leaderboard sync. Mock faces/board rivals
-  until then.
+- **Phase 4B — Server gameplay, stats, leaderboard: done (code).**
+  Server-issued rounds (`start_round`), server-applied answers
+  (`apply_game_result`, idempotent), server hints/hearts (mock ad heart
+  with 30-min cooldown until Phase 5), real first-attempt
+  recognition/name stats (shown at 30+ sample), real Weekly/Country
+  leaderboard (Monday 00:00 UTC, username-only), Daily scored once per
+  UTC day then practice. Packs under 5 faces are Coming soon.
+  Paste `supabase/migrations/20261230120000_phase4b_server_gameplay.sql`
+  once after 4A — steps in `docs/phase4b-setup.md`. Faces/photos are
+  still the 10 seeded initials placeholders; the notable-people
+  dataset is a candidate pool for the separate content step.
 - Phase 5 — Monetization placeholders (RevenueCat, AdMob rewarded).
 
 No typing/Hard mode. Login is required when Supabase is configured; country and age group are
@@ -107,8 +113,9 @@ npx expo export --platform android
 - `src/constants/` — `colors.ts`, `game.ts`, `theme.ts`
 - `src/lib/` — `game-engine.ts` (pure rules), `game-storage.ts`,
   `game-context.tsx`, `supabase.ts`, `auth-context.tsx`, `auth-helpers.ts`,
-  `countries.ts`, `mock-data.ts` (mock faces/packs/board)
-- `supabase/migrations/` — Phase 4A SQL to paste in the dashboard
+  `countries.ts`, `server-game.ts` (4B RPC client), `mock-data.ts`
+  (local-demo faces/packs/board)
+- `supabase/migrations/` — Phase 4A + 4B SQL to paste in the dashboard
 - `src/types/` — Person/Face, UserProfile, FaceStats, attempts
 - `docs/` — spec summary and v2 wireframe
 

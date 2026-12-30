@@ -4,9 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ServerRoundScreen } from '@/components/server-round';
 import { Hearts, LoadingScreen, Pill, PrimaryButton, ProgressBar } from '@/components/ui';
 import { COLORS } from '@/constants/colors';
 import { GAME } from '@/constants/game';
+import { useAuth } from '@/lib/auth-context';
 import { useGame } from '@/lib/game-context';
 import {
   buildDeck,
@@ -39,9 +41,19 @@ const MODE_LABEL: Record<PlayMode, string> = {
 };
 
 export default function PlayScreen() {
-  const params = useLocalSearchParams<{ mode?: string; country?: string; session?: string }>();
+  const params = useLocalSearchParams<{ mode?: string; country?: string; pack?: string; session?: string }>();
   const mode: PlayMode = params.mode === 'daily' || params.mode === 'country' ? params.mode : 'tour';
   const sessionSeed = params.session ?? 'first-session';
+  const auth = useAuth();
+  if (auth.serverMode) {
+    return (
+      <ServerRoundScreen
+        key={`${mode}-${sessionSeed}`}
+        mode={mode}
+        packId={params.pack ?? params.country}
+      />
+    );
+  }
   // New session param = fresh round; same session resumes where you left off
   // (rewards were already applied per answer, so resuming can't double-pay).
   return <Round key={`${mode}-${sessionSeed}`} mode={mode} sessionSeed={sessionSeed} />;
@@ -457,7 +469,7 @@ function Round({ mode, sessionSeed }: { mode: PlayMode; sessionSeed: string }) {
                 </View>
               </View>
               <Text className="mt-3 font-body-bold text-[10px] uppercase tracking-[1.5px] text-forest/40">
-                Sample stats · mock data · rewards saved
+                Sample stats · local demo · rewards saved locally
               </Text>
             </View>
             <View className="mt-4">
@@ -503,7 +515,7 @@ function Round({ mode, sessionSeed }: { mode: PlayMode; sessionSeed: string }) {
                   {nextHeartMs !== null ? formatCountdown(nextHeartMs) : '—'}
                 </Text>
                 <Text className="font-body-semibold text-[11px] text-forest/60">
-                  local timer · server in Phase 4
+                  local demo timer
                 </Text>
               </View>
             </View>

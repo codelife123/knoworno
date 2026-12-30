@@ -19,6 +19,14 @@ export default function ResultScreen() {
   const xp = num(params.xp, 0);
   const coins = num(params.coins, 0);
   const recognized = num(params.recognized, 0);
+  const server = params.server === '1';
+  const practice = params.practice === '1';
+  const modeLabel =
+    params.mode === 'daily'
+      ? 'Daily Quiz'
+      : params.mode === 'country'
+        ? 'Country pack'
+        : 'World Tour';
 
   return (
     <SafeAreaView className="flex-1 bg-paper" edges={['top', 'bottom']}>
@@ -28,7 +36,7 @@ export default function ResultScreen() {
             <View className="flex-row items-center gap-2 rounded-full bg-paper px-3 py-1.5">
               <Trophy size={14} color={COLORS.forest} />
               <Text className="font-body-extrabold text-[11px] uppercase tracking-[1.5px] text-forest">
-                World Tour complete
+                {modeLabel}{practice ? ' practice' : ''} complete
               </Text>
             </View>
             <Text className="mt-5 font-body-extrabold text-[12px] uppercase tracking-[2px] text-forest/50">
@@ -36,7 +44,11 @@ export default function ResultScreen() {
             </Text>
             <Text className="font-display text-[72px] leading-[76px] text-forest">{score}</Text>
             <Text className="font-body-semibold text-[13px] text-forest/60">
-              Rewards already saved to your profile
+{practice
+                ? 'Practice replay — no XP, coins or heart loss'
+                : server
+                  ? 'Rewards saved to your server profile'
+                  : 'Rewards already saved to your local profile'}
             </Text>
           </View>
         </View>
@@ -98,7 +110,7 @@ export default function ResultScreen() {
           <PrimaryButton
             label="Play again"
             onPress={() =>
-              router.replace({ pathname: '/(tabs)/play', params: { mode: typeof params.mode === 'string' ? params.mode : 'tour', session: String(Date.now()) } })
+              router.replace({ pathname: '/(tabs)/play', params: { mode: typeof params.mode === 'string' ? params.mode : 'tour', pack: typeof params.pack === 'string' ? params.pack : '', session: String(Date.now()) } })
             }
           />
           <Pressable
@@ -112,7 +124,9 @@ export default function ResultScreen() {
           <View className="flex-row items-center justify-center gap-1.5 pt-1">
             <RotateCcw size={12} color={COLORS.forest} />
             <Text className="font-body-semibold text-[11px] text-forest/40">
-              Sample face stats · your XP, coins and streak are saved locally
+{server
+                ? 'Real first-attempt stats · XP, coins and streak saved on the server'
+                : 'Sample face stats · your XP, coins and streak are saved locally'}
             </Text>
           </View>
         </View>
